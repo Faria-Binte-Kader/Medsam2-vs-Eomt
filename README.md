@@ -249,7 +249,7 @@ one training seed per run; the validation set (14 patients) is small and used fo
 (a 300-step debug run, the validation pilot, and the sweep above). `--split train` exists only for the sanity check above and writes to `eval_train_debug`.
 
 ## Further step (extension, not part of the results above): more training patients from CT archives 3/4 and 4/4
-**Status: archives 3/4 and 4/4 downloaded (MD5 verified), manifest and preprocessing run; EoMT training on the extended set not yet run.** Everything above uses CT archives 1/4 and 2/4 only. The masks file contains 120 annotated cases whose CT is in archives 3/4 and 4/4
+**Status: done (archives 3/4 and 4/4 downloaded, preprocessed, EoMT trained at 100 and 179 patients, tested once).** Everything above uses CT archives 1/4 and 2/4 only. The masks file contains 120 annotated cases whose CT is in archives 3/4 and 4/4
 (logged by `manifest`), which could roughly double the training data. The EoMT learning curve was still rising at 68 patients, so this extension asks whether more labeled data closes the gap to MedSAM2.
 It is reported as an additional step and never merged into the numbers above.
 
@@ -271,3 +271,23 @@ python run_eomt_sweep.py --sizes 100 all --manifest-dir manifests_ext --prefix e
 python run_eomt_sweep.py --sizes 100 all --manifest-dir manifests_ext --prefix ext --gpus 0 1
 ```
 After the runs finish, evaluate them on test with `eval_eomt.py --split test` (once each, validation-chosen checkpoint) and add the new sizes to the learning curve; the 68-patient point is the existing `sweep_nall` run.
+
+### Extension results (test split, 14 patients, same protocol, run once each)
+Validation-chosen checkpoints: `ext_n100` step 4,000 (validation Dice 0.683), `ext_nall` step 4,500 (0.700); the main sweep's 68-patient run had 0.656. Validation curves of both extension runs plateau from about step 1,250 (about 0.63 to 0.70, checkpoint-to-checkpoint noise about 0.03) with no trend up to step 6,000, so the 6,000-step budget was kept.
+The extended TRAIN set has 179 patients (68 original + 111 new; 3 new patients failed the HU audit, see above): 40,825 slices, 7,150 with tumor. Validation and test patients are the same 14 + 14 as before.
+
+| training patients | EoMT automatic test Dice [95% CI] |
+|---|---|
+| 68 (main sweep) | 0.654 [0.543, 0.751] |
+| 100 | 0.667 [0.560, 0.756] |
+| 179 | **0.686 [0.586, 0.769]** |
+
+By tumor size for the 179-patient model: 0.72 (>=50 mL), 0.72 (10 to 50 mL), 0.49 (<10 mL, 2 patients; descriptive only). Figure: `figures/fig_learning_curve.png` (extension points right of the dotted line).
+Paired per-patient differences on the same 14 test patients (bootstrap 95% CI of the mean difference): 179 vs 68 patients **+0.033 [0.000, 0.070]** (better in 9 of 14); 179-patient EoMT vs MedSAM2 exact **-0.172 [-0.269, -0.097]** (EoMT better in 1 of 14), vs mild **-0.119 [-0.216, -0.043]** (2 of 14), vs strong **+0.146 [+0.039, +0.257]** (8 of 14).
+
+**Reading the extension**
+- Nearly tripling the training data (68 to 179 patients) raised test Dice by only about 0.03, and the interval of the paired difference just touches zero. The curve is visibly flattening after about 68 patients; it does not approach the MedSAM2 exact-box (0.86) or mild-box (0.81) references.
+- Fully automatic EoMT with 179 patients is clearly below prompted MedSAM2 with exact or mild boxes on these patients, and clearly above MedSAM2 with strongly perturbed boxes.
+- Limits: one training seed per size and one ordering for sizes 5 to 179 (the 68, 100 and 179 differences are of the size of the seed-to-seed variation we saw, about 0.02 on validation); 14 test patients; the new patients are somewhat more often arterial phase (66 of 114 new before the audit drops, vs 46 of the first 96), so the training mix differs slightly from the first 68; the extension was decided after seeing that the first curve was still rising, so it is reported as an additional step.
+
+**Process note (for honesty in the report):** the first `ext_nall` run was discarded and retrained because its non-selected checkpoints were found missing and the validation-selection record could not be reconstructed (cause unknown; disk was near full). No test evaluation had been run on that model. A guard was added so `--select` cannot overwrite an existing selection with fewer checkpoints. The retrained run's logs are in `results/eomt/sweep_logs/` (not committed).

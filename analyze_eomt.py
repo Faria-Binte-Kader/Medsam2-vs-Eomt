@@ -102,7 +102,7 @@ def figure(cv, ref, out):
     if (cv.series == "extension").any():
         first_ext = int(np.flatnonzero((cv.series == "extension").values)[0])
         ax.axvline(first_ext - 0.5, color="gray", ls=":", lw=1)
-        ax.text(first_ext - 0.45, 0.03, "extension: archives 3/4 + 4/4", fontsize=7, color="gray")
+        ax.text(first_ext - 0.45, 0.95, "extension: archives 3/4 + 4/4", fontsize=7, color="gray")
     ax.set_xlabel("labeled training patients for EoMT")
     ax.set_ylabel("test 3D Dice (per-patient mean)")
     ax.set_ylim(0, 1)
