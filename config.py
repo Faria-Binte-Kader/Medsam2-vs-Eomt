@@ -135,3 +135,11 @@ EOMT_TRAIN = {
     "scale_range": (0.75, 1.33),   # scale jitter; no flip, no colour jitter (gray CT)
     "batch_size": 8,
 }
+
+# Hybrid (run_hybrid.py): EoMT proposes lesions, MedSAM2 segments them. Declared before any hybrid run.
+HYBRID = {
+    "box_rule": "same as the oracle prompt: tight in-plane box on the key slice (largest area) of each 26-connected component of the EoMT mask, no perturbation",
+    "min_proposal_ml_grid": (0.0, 1.0, 2.0, 5.0, 10.0),   # components smaller than this are dropped; chosen on VALIDATION patients only
+    "selection": "highest mean per-patient validation 3D Dice of the hybrid; ties go to the smaller threshold",
+    "z_mode": "unbounded",                                 # no ground-truth z range is used anywhere
+}

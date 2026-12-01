@@ -10,7 +10,9 @@ not a fully automatic one.
 - `process_data.py` – archive inspection, manifest/matching, splits, QC figures, preprocessing cache
 - `run_medsam2.py` – zero-shot MedSAM2 evaluation (oracle-prompted baseline)
 - `fetch_eomt.py`, `eomt_data.py`, `train_eomt.py`, `eval_eomt.py` – EoMT fine-tuning on slices of the frozen TRAIN patients and 3D evaluation (below)
-- `run_eomt_sweep.py`, `analyze_eomt.py` – the six-size EoMT sweep (train, select on validation, prune) and the learning-curve analysis against MedSAM2
+- `run_eomt_sweep.py`, `analyze_eomt.py` – the EoMT sweep (train, select on validation, prune) and the learning-curve analysis against MedSAM2
+- `run_hybrid.py` – hybrid pipeline: EoMT mask components become MedSAM2 box prompts (fully automatic; MedSAM2 env)
+- `analyze_errors.py` – diagnostic error decomposition of a finished EoMT run (uses ground truth; explains, never tunes)
 - `metrics.py`, `make_figures.py` – shared metrics; slide figures from a finished run
 - `tests/`
 
@@ -291,3 +293,39 @@ Paired per-patient differences on the same 14 test patients (bootstrap 95% CI of
 - Limits: one training seed per size and one ordering for sizes 5 to 179 (the 68, 100 and 179 differences are of the size of the seed-to-seed variation we saw, about 0.02 on validation); 14 test patients; the new patients are somewhat more often arterial phase (66 of 114 new before the audit drops, vs 46 of the first 96), so the training mix differs slightly from the first 68; the extension was decided after seeing that the first curve was still rising, so it is reported as an additional step.
 
 **Process note (for honesty in the report):** the first `ext_nall` run was discarded and retrained because its non-selected checkpoints were found missing and the validation-selection record could not be reconstructed (cause unknown; disk was near full). No test evaluation had been run on that model. A guard was added so `--select` cannot overwrite an existing selection with fewer checkpoints. The retrained run's logs are in `results/eomt/sweep_logs/` (not committed).
+
+## Error analysis: why fully automatic EoMT stays below oracle-box MedSAM2 (diagnostic, 179-patient model, test split)
+`analyze_errors.py` explains a finished run with ground truth; nothing was tuned on it. Commands (outputs `patient_errors.csv`, `lesion_errors.csv`, not committed unless copied to `figures/`):
+```bash
+python analyze_errors.py --run-dir results/eomt/ext_nall --out-dir figures/errors_ext_nall
+```
+Definitions: a true lesion is a 26-connected component of the union mask; it counts as detected if at least 10% of its voxels are predicted; a false-positive component is a predicted 3D component that touches no true tumor;
+`dice_in_lesion_boxes` keeps the prediction only inside a 3D box around each true lesion padded by 2 slices and 5 pixels (this gives EoMT localization information of the kind MedSAM2 gets from its box, to separate localization from boundary quality; it uses ground truth and is not a result).
+
+Means over the 14 test patients: EoMT Dice **0.686**; **0.769** inside the padded lesion boxes; MedSAM2 with exact boxes 0.858 (same patients). Precision 0.726, recall 0.733.
+- About 0.08 of the 0.17 gap is predictions outside the lesions: 397 false-positive components in total (about 115 mL; one patient has 267 tiny ones).
+- About 0.09 is missing or incomplete tumor inside the lesion regions, roughly half of it from patient 83 (681 mL, 5 lesions; recall 0.12 with precision 0.91, EoMT segmented only part of the tumor; MedSAM2 exact scored 0.86). Without patient 83 the in-region gap is about 0.05 and the outside-lesion part, about 0.09, dominates.
+- 30 true lesions, 25 detected (83%). Lesions under 10 mL (15): detected 73%, on average 33% of their voxels predicted, Dice 0.38 inside their own box. Lesions 10 to 50 mL (7): all detected, 68% predicted, Dice 0.73. Lesions of 50 mL or more (8): 88% detected, 64% predicted, Dice 0.71.
+- Where EoMT localizes well it matches MedSAM2 (for example patients 81, 41, 193: 0.88 / 0.82 / 0.81 vs 0.89 / 0.81 / 0.83).
+
+**Reading it:** an oracle box gives MedSAM2 the position and extent of each lesion; EoMT must find them from single slices. Spurious fragments and missed extent (huge or very small tumors) explain most of the gap; mask quality inside a localized lesion is closer to MedSAM2 than the headline Dice suggests.
+This describes one model on 14 patients and is not a causal test: why EoMT misses the large tumor of patient 83 (low contrast, infiltrative growth) was not investigated, and the padded-box Dice depends on the padding chosen.
+The same analysis for the 68-patient model was not run (its test masks were no longer on the server). Candidate follow-ups, not done: a minimum-component-size post-processing rule chosen on validation patients only and reported as a separate variant (the main protocol applies no post-processing), and the EoMT-to-MedSAM2 hybrid.
+
+## Hybrid: EoMT proposes, MedSAM2 segments (fully automatic; **not run yet**, code and unit tests only)
+`run_hybrid.py` replaces the oracle boxes of the MedSAM2 baseline with boxes derived from EoMT's own predictions, using the best EoMT model (`ext_nall`, 179 training patients, validation-chosen step 4,500):
+1. EoMT's 3D test/validation mask is split into 26-connected components (each is a proposal).
+2. Per proposal the same prompt rule as the oracle baseline is applied: key slice = slice of largest area, box = tight in-plane extent there, no perturbation.
+3. MedSAM2 propagates each box through the whole volume (unbounded, no ground-truth z range), keeps the largest 3D component (as in the baseline), and the per-proposal masks are united.
+4. Components smaller than a minimum volume are dropped before prompting (false-alarm fragments would become wrong boxes). The threshold is chosen from the grid `config.HYBRID` (0, 1, 2, 5, 10 mL) by mean validation 3D Dice of the hybrid only; the test run refuses to start until `selection.json` exists. Each proposal is segmented once and the unions are formed per threshold, so the whole grid costs one pass.
+
+The boxes are read from the saved EoMT masks, so the two envs stay separate:
+```bash
+# eomt env: validation masks of the validation-chosen checkpoint (test masks already exist from the test evaluation)
+python eval_eomt.py --run-dir results/eomt/ext_nall --split val
+# medsam2 env
+python run_hybrid.py --eomt-run results/eomt/ext_nall --split val --device cuda     # scores the grid, writes results/hybrid/ext_nall/selection.json
+python run_hybrid.py --eomt-run results/eomt/ext_nall --split test --device cuda    # selected threshold (headline) and the whole grid
+```
+Outputs in `results/hybrid/ext_nall/`: `{val,test}_volume_metrics.csv` (per patient and threshold: `hybrid_min<t>ml` and `eomt_min<t>ml`, the EoMT mask filtered the same way), `*_summary.csv` (bootstrap CIs over patients), `*_proposals.csv` (per proposal: volume, box, fraction inside ground truth, MedSAM2 volume), `test_paired_differences.csv` (hybrid minus EoMT alone, minus EoMT with the same filter, minus MedSAM2 exact/mild/strong), `test_masks/` (selected threshold).
+The `eomt_min<t>` rows separate the effect of the filter from the effect of MedSAM2's refinement. Not covered by the unit tests: the real MedSAM2 propagation (the tests use a stub), so run `--split val --limit 1` first. Limits to state with the result: one EoMT model, 14 test patients, and a hybrid cannot recover lesions EoMT misses completely.

@@ -113,6 +113,45 @@ def figure(cv, ref, out):
     plt.close(fig)
 
 
+def slide_figure(cv, ref, out):
+    """Presentation version of the learning curve: deck palette, large type, direct labels instead of a legend."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    bg, ink, teal, grey, light = "#FBFBF8", "#1A1D21", "#1F6F66", "#5C6166", "#8A8F94"
+    x = np.arange(len(cv))
+    fig, ax = plt.subplots(figsize=(7.4, 4.5), facecolor=bg)
+    ax.set_facecolor(bg)
+    for sp in ("top", "right"):
+        ax.spines[sp].set_visible(False)
+    for sp in ("left", "bottom"):
+        ax.spines[sp].set_color(light)
+    ax.errorbar(x, cv.dice_mean, yerr=[cv.dice_mean - cv.dice_ci95_lo, cv.dice_ci95_hi - cv.dice_mean], marker="o", ms=7, lw=2.2,
+                capsize=3, color=teal, zorder=3)
+    multi = cv[cv.n_runs > 1]
+    for col in ("run_min", "run_max"):
+        ax.scatter(multi.index, multi[col], s=28, facecolors="none", edgecolors=teal, zorder=4)
+    for (c, (mu, lo, hi)), col, ls in zip(ref.items(), [ink, grey, light], ["--", "--", ":"]):
+        ax.axhline(mu, color=col, ls=ls, lw=1.6, zorder=1)
+        above = c != "mild"  # exact and strong labels above their lines, mild below (the left of the plot is empty)
+        ax.text(-0.3, mu + (0.012 if above else -0.012), f"MedSAM2, {c} box  {mu:.2f}", ha="left", va="bottom" if above else "top",
+                fontsize=11, color=ink if c == "exact" else grey)
+    ax.set_xticks(x)
+    ax.set_xticklabels(list(cv.n_train_patients), fontsize=12, color=ink)
+    ax.tick_params(axis="y", labelsize=12, colors=ink)
+    ax.set_xlabel("labeled training patients for EoMT", fontsize=13, color=ink)
+    ax.set_ylabel("test 3D Dice (14 patients)", fontsize=13, color=ink)
+    ax.set_ylim(0, 1)
+    ax.set_xlim(-0.4, len(cv) - 0.4)
+    if (cv.series == "extension").any():
+        k = int(np.flatnonzero((cv.series == "extension").values)[0])
+        ax.axvline(k - 0.5, color=light, ls=":", lw=1.2)
+        ax.text(k - 0.45, 0.04, "extra step: more\ntraining data", fontsize=10.5, color=grey, va="bottom")
+    fig.tight_layout()
+    fig.savefig(out, dpi=220, facecolor=bg)
+    plt.close(fig)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--eomt-dir", default=str(C.OUTPUT_DIR / "eomt"))
@@ -132,6 +171,7 @@ def main():
     ms = msam.pivot_table(index="patient_id", columns="condition", values="dice")
     pd.concat([full, ms], axis=1).round(4).to_csv(out / "eomt_vs_medsam2_per_patient.csv")
     figure(cv, ref, out / "fig_learning_curve.png")
+    slide_figure(cv, ref, out / "fig_learning_curve_slide.png")
     pd.set_option("display.width", 200)
     print(cv.round(3).to_string(index=False))
     print("\nMedSAM2 reference (same test patients):", {c: tuple(round(v, 3) for v in t) for c, t in ref.items()})
