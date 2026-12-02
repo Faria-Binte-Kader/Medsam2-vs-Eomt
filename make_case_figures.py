@@ -7,7 +7,7 @@ Cases are chosen by a fixed rule on the 14 test patients, not by eye (several ru
 Plus overview.png: the largest-tumor slice of every chosen case, one row each, on one page.
 Per case one figure, up to two rows:
   row 1  the axial slice with the largest ground-truth area
-  row 2  the slice with the most predicted tumor outside the ground truth (EoMT + hybrid), only if >= MIN_FP_PIXELS pixels
+  row 2  'false-alarm slice': most predicted tumor outside the ground truth (EoMT + hybrid), only if >= MIN_FP_PIXELS pixels
 Columns: CT | ground truth | MedSAM2 exact box | EoMT | hybrid. Cyan = ground truth, magenta = the model, yellow = the exact box.
 Images are in array order (rows = y, columns = x), not radiological orientation. Test patients are used for illustration only.
 """
@@ -63,7 +63,7 @@ def _row(axes, ct, gt, preds, dice3d, z, win, label, box=None):
         sd = M.dice(p[z], gt[z])
         F.draw(ax, ct[z], win, gt=gt[z], pred=p[z], box=box if nm.startswith("MedSAM2") else None,
                title=f"{nm}\n3D Dice {d:.2f} | slice Dice {'n/a' if np.isnan(sd) else f'{sd:.2f}'}")
-    axes[0].text(0.02, 0.96, label, transform=axes[0].transAxes, color="white", fontsize=8, va="top",
+    axes[0].text(0.02, 0.98, label, transform=axes[0].transAxes, color="white", fontsize=7, va="top",
                  bbox=dict(facecolor="black", alpha=0.55, pad=2, lw=0))
 
 
@@ -75,7 +75,7 @@ def case_figure(path, ct, gt, preds, dice3d, header, box_exact=None):
     rows = [("largest tumor slice", key_slice_gt(gt))]
     zfp = false_alarm_slice(gt, preds[1:])
     if zfp is not None:
-        rows.append(("largest false-alarm slice (EoMT + hybrid)", zfp))
+        rows.append(("false-alarm slice", zfp))
     fig, axes = plt.subplots(len(rows), 5, figsize=(14, 3.2 * len(rows)), squeeze=False)
     for r, (what, z) in enumerate(rows):
         if r == 0:
@@ -95,15 +95,14 @@ def overview_figure(path, items):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    fig, axes = plt.subplots(len(items), 5, figsize=(12, 2.7 * len(items)), squeeze=False)
+    fig, axes = plt.subplots(len(items), 5, figsize=(13, 3.0 * len(items)), squeeze=False, gridspec_kw={"wspace": 0.04, "hspace": 0.3})
     for i, (head, ct, gt, preds, d3) in enumerate(items):
         z = key_slice_gt(gt)
         win = F.crop_window([gt[z]] + [p[z] for p in preds], gt[z].shape)
         _row(axes[i], ct, gt, preds, d3, z, win, head)
     fig.suptitle("Largest-tumor slice of each chosen test case. Cyan = ground truth, magenta = model", fontsize=9)
-    fig.tight_layout()
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path, dpi=160)
+    fig.savefig(path, dpi=160, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -143,7 +142,7 @@ def main():
         kp = F.key_prompt(prompts, pid, "exact")
         name = f"p{pid}_{r.phase_name}.png"
         case_figure(out / name, ct, gt, preds, d3, f"Patient {pid} ({r.phase_name}), {'; '.join(reasons)}.", kp["final_box_xyxy"] if kp["key_slice"] == key_slice_gt(gt) else None)
-        items.append((f"p{pid} {r.phase_name}\n{'; '.join(reasons)}", ct, gt, preds, d3))
+        items.append((f"p{pid} {r.phase_name}\n" + "\n".join(reasons), ct, gt, preds, d3))
         table.append({"patient_id": pid, "phase_name": r.phase_name, "reasons": "; ".join(reasons), "medsam2_exact_dice": d3[0],
                       "eomt_dice": d3[1], "hybrid_dice": d3[2], "gt_ml": M.volume_ml(gt, case["meta"]["geometry"]["spacing_xyz"]), "figure": name})
         print(f"p{pid} ({'; '.join(reasons)}): MedSAM2 {d3[0]:.2f}  EoMT {d3[1]:.2f}  hybrid {d3[2]:.2f}  -> {out / name}")

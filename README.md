@@ -344,7 +344,7 @@ Paired per-patient differences at the selected threshold (mean, 95% CI): hybrid 
 So the hybrid did not beat EoMT alone, is clearly below MedSAM2 with exact or mild boxes, and is not distinguishable from MedSAM2 with strongly perturbed boxes. The test-set EoMT-with-filter numbers (for example 0.721 at 1 mL) were not used to select anything.
 
 Per patient at 10 mL (EoMT mask with the same filter vs hybrid): p5 0.83/0.88, p33 0.55/0.53, p36 0.70/0.63, p39 0.00/0.00, p41 0.83/0.80, p43 0.80/**0.36**, p54 0.73/0.75, p61 0.00/0.00, p62 0.91/0.88, p81 0.91/0.88, p83 0.08/**0.61**, p93 0.85/0.84, p134 0.89/0.92, p193 0.84/0.74.
-From these (rounded) values, patient 83 gains +0.53 and patient 43 loses 0.44; the other 12 patients differ by -0.10 to +0.05 and by about -0.016 on average, so where EoMT already finds a tumor, redrawing with MedSAM2 did not help.
+Relative to the same-filter EoMT and from these (rounded) values, patient 83 gains +0.53 and patient 43 loses 0.44; the other 12 patients differ by -0.10 to +0.05 and by about -0.016 on average, so where EoMT already finds a tumor, redrawing with MedSAM2 did not help.
 
 ### Why (proposal-level diagnostic, test split; ground truth used only to describe, nothing tuned)
 | proposals | n | EoMT volume | MedSAM2 volume | mean fraction of MedSAM2 mask inside ground truth |
@@ -354,8 +354,8 @@ From these (rounded) values, patient 83 gains +0.53 and patient 43 loses 0.44; t
 
 - MedSAM2 always draws something for a box and, with unbounded propagation, carries it through the volume. A box on a false alarm therefore becomes a mask about 1,500 times larger than EoMT's own fragment. This is why the unfiltered hybrid scores 0.18.
 - At 10 mL or more only 14 proposals remain: 13 touch a tumor (EoMT 68 mL on average, MedSAM2 92 mL, 90% inside the ground truth) and 1 does not (EoMT 25 mL, MedSAM2 1,512 mL, 22% inside). I believe that one false proposal belongs to patient 43 (large drop) but did not verify it.
-- The filter removes nearly all false proposals but also small real tumors: about half of the true lesions are below 10 mL (slide-6 analysis), and patients 39 and 61 stay at 0.00 for both models.
-- Where it helps: patient 83 (a 681 mL tumor of which EoMT found only part): MedSAM2 expanded EoMT's partial box to most of the tumor (0.08 to 0.61). This is the benefit a hybrid is meant to give, but one patient out of 14.
+- The filter removes nearly all false proposals but also small real tumors: about half of the true lesions are below 10 mL (slide-6 analysis). The two test patients whose whole tumor volume is below 10 mL (patient 61, 1.4 mL; patient 39, 8.9 mL) end at 0.00 in the hybrid, although EoMT alone scores 0.48 and 0.49 on them (MedSAM2 with exact boxes 0.85 and 0.77). In the case figure for patient 39 the hybrid mask is empty on both displayed slices, consistent with every proposal falling below the threshold (not checked in the proposal log). Against unfiltered EoMT this is the hybrid's largest loss (patient 39: -0.49; patient 43: 0.79 to 0.36, -0.43) and it is a filter effect, not a MedSAM2 effect.
+- Where it helps: patient 83 (a 681 mL tumor of which EoMT found only part): MedSAM2 expanded EoMT's partial box to much of the tumor (EoMT alone 0.21, EoMT after the 10 mL filter 0.08, hybrid 0.61). This is the benefit a hybrid is meant to give, but one patient out of 14.
 
 ### Limits and honesty notes
 - One EoMT model, one box rule, one test run with the validation-chosen threshold; 14 test patients (wide intervals, most differences above include zero); the grid's best value lies at its upper edge.
@@ -369,3 +369,10 @@ From these (rounded) values, patient 83 gains +0.53 and patient 43 loses 0.44; t
 python make_case_figures.py --out-dir figures/cases      # medsam2 env, on the server (needs the CT cache); writes one PNG per case, overview.png (the largest-tumor slice of every chosen case on one page) and cases.csv
 ```
 The earlier MedSAM2-only figures (`make_figures.py`: best / median / worst and prompt sensitivity) and per-patient multi-slice overlays (`results/medsam2/test_unbounded/overlays/`) are separate.
+
+### Observations from the case figures (test split, single slices viewed by eye; illustration, not measurement)
+`cases/cases.csv` (3D Dice, MedSAM2 exact / EoMT / hybrid): p5 portal 0.96 / 0.80 / 0.88 (MedSAM2 best); p39 arterial 0.77 / 0.49 / 0.00 (MedSAM2 worst, hybrid worst, hybrid loses most vs EoMT alone); p81 arterial 0.89 / 0.88 / 0.88 (EoMT best); p83 arterial 0.86 / 0.21 / 0.61 (EoMT worst, hybrid gains most); p134 delayed 0.93 / 0.83 / 0.92 (hybrid best). Union tumor volumes: p5 39 mL, p39 8.9 mL, p81 73 mL, p83 681 mL, p134 37 mL.
+- **p39 (three small nodules, 8.9 mL in total):** MedSAM2 with exact boxes outlines all three; EoMT finds the two lower ones (the lower-left one only partly) and misses the small upper one, and on slice 33, far from the tumors, it marks a roughly round region next to the bowel (false alarm). The hybrid mask is empty on both shown slices. With a total tumor volume below the 10 mL threshold the validation-chosen filter leaves nothing to prompt.
+- **p83 (681 mL tumor):** on its largest slice EoMT marks only a tiny spot (slice Dice 0.03), the hybrid fills the central part of the tumor but not its border (slice Dice 0.66), MedSAM2 with the exact box follows the border (0.94). On slice 171 the oracle and the hybrid masks both extend beyond the ground truth into liver tissue (slice Dice 0.71 and 0.61) while EoMT marks only part of the small lesion; the exact-box result is not perfect on this tumor either.
+- **p5, p81, p134 (well-defined tumors of 37 to 73 mL):** all three models follow the tumor border closely on the shown slice (slice Dice 0.9 or higher for EoMT on p5, p81, p134; the lower 3D Dice of EoMT on p5, 0.80 against 0.96, comes from other slices that were not inspected).
+- Summary for the report: the hybrid is useful where EoMT finds only part of a large tumor, harmful where the filter removes everything (small tumors) or MedSAM2 receives a false box, and indifferent where EoMT already segments the tumor well.
