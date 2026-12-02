@@ -3,7 +3,8 @@
   python make_case_figures.py --out-dir figures/cases            # needs the CT cache (server) and the three finished test runs
 
 Cases are chosen by a fixed rule on the 14 test patients, not by eye (several rules can pick the same patient):
-  EoMT best / worst Dice, hybrid best / worst Dice, hybrid gains most / loses most relative to EoMT alone (paired per patient).
+  MedSAM2 (exact box) best / worst, EoMT best / worst, hybrid best / worst, hybrid gains most / loses most relative to EoMT alone (paired per patient).
+Plus overview.png: the largest-tumor slice of every chosen case, one row each, on one page.
 Per case one figure, up to two rows:
   row 1  the axial slice with the largest ground-truth area
   row 2  the slice with the most predicted tumor outside the ground truth (EoMT + hybrid), only if >= MIN_FP_PIXELS pixels
@@ -24,10 +25,14 @@ import make_figures as F
 MIN_FP_PIXELS = 200
 
 
-def choose_cases(eomt, hybrid):
-    """eomt, hybrid: Series patient_id -> 3D Dice. Returns {patient_id: [reasons]} in order of first appearance."""
+def choose_cases(eomt, hybrid, medsam2=None):
+    """Series patient_id -> 3D Dice. Returns {patient_id: [reasons]} in order of first appearance."""
     diff = (hybrid - eomt).dropna()
-    rules = [("EoMT best", eomt.sort_values(ascending=False, kind="stable").index[0]),
+    rules = []
+    if medsam2 is not None:
+        rules += [("MedSAM2 best", medsam2.sort_values(ascending=False, kind="stable").index[0]),
+                  ("MedSAM2 worst", medsam2.sort_values(kind="stable").index[0])]
+    rules += [("EoMT best", eomt.sort_values(ascending=False, kind="stable").index[0]),
              ("EoMT worst", eomt.sort_values(kind="stable").index[0]),
              ("hybrid best", hybrid.sort_values(ascending=False, kind="stable").index[0]),
              ("hybrid worst", hybrid.sort_values(kind="stable").index[0]),
@@ -85,6 +90,23 @@ def case_figure(path, ct, gt, preds, dice3d, header, box_exact=None):
     plt.close(fig)
 
 
+def overview_figure(path, items):
+    """items: list of (header, ct, gt, preds, dice3d). One row per case, largest-tumor slice, same columns as the case figures."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, axes = plt.subplots(len(items), 5, figsize=(12, 2.7 * len(items)), squeeze=False)
+    for i, (head, ct, gt, preds, d3) in enumerate(items):
+        z = key_slice_gt(gt)
+        win = F.crop_window([gt[z]] + [p[z] for p in preds], gt[z].shape)
+        _row(axes[i], ct, gt, preds, d3, z, win, head)
+    fig.suptitle("Largest-tumor slice of each chosen test case. Cyan = ground truth, magenta = model", fontsize=9)
+    fig.tight_layout()
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=160)
+    plt.close(fig)
+
+
 def main():
     import pandas as pd
     import SimpleITK as sitk
@@ -103,13 +125,13 @@ def main():
     hv = hv[hv.condition == f"hybrid_min{thr:g}ml"].groupby("patient_id").dice.mean()
     mv = pd.read_csv(ms_run / "volume_metrics.csv")
     mv = mv[mv.condition == "exact"].groupby("patient_id").dice.mean()
-    cases = choose_cases(ev, hv)
+    cases = choose_cases(ev, hv, mv)
     man = Path(a.manifest_dir)
     inv, splits = pd.read_csv(man / "inventory.csv"), json.loads((man / "splits.json").read_text())
     rows = E.cases_for("test", inv, splits).set_index("patient_id")
     prompts = [json.loads(l) for l in (ms_run / "prompts.jsonl").read_text().splitlines()]
     read = lambda p: sitk.GetArrayFromImage(sitk.ReadImage(str(p))) > 0
-    table = []
+    table, items = [], []
     for pid, reasons in cases.items():
         r = rows.loc[pid]
         row = {"patient_id": pid, "phase": int(r.phase), "eval_set": r.eval_set, "phase_name": r.phase_name}
@@ -121,9 +143,11 @@ def main():
         kp = F.key_prompt(prompts, pid, "exact")
         name = f"p{pid}_{r.phase_name}.png"
         case_figure(out / name, ct, gt, preds, d3, f"Patient {pid} ({r.phase_name}), {'; '.join(reasons)}.", kp["final_box_xyxy"] if kp["key_slice"] == key_slice_gt(gt) else None)
+        items.append((f"p{pid} {r.phase_name}\n{'; '.join(reasons)}", ct, gt, preds, d3))
         table.append({"patient_id": pid, "phase_name": r.phase_name, "reasons": "; ".join(reasons), "medsam2_exact_dice": d3[0],
                       "eomt_dice": d3[1], "hybrid_dice": d3[2], "gt_ml": M.volume_ml(gt, case["meta"]["geometry"]["spacing_xyz"]), "figure": name})
         print(f"p{pid} ({'; '.join(reasons)}): MedSAM2 {d3[0]:.2f}  EoMT {d3[1]:.2f}  hybrid {d3[2]:.2f}  -> {out / name}")
+    overview_figure(out / "overview.png", items)
     pd.DataFrame(table).to_csv(out / "cases.csv", index=False)
     print(f"wrote {len(table)} figures and cases.csv to {out}")
 

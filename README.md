@@ -364,8 +364,8 @@ From these (rounded) values, patient 83 gains +0.53 and patient 43 loses 0.44; t
 - The real MedSAM2 propagation is not covered by the unit tests (they use a stub); the run itself was checked by the numbers above (for example the false/true proposal volumes).
 
 ## Report figures: failure and winning cases
-`make_case_figures.py` draws the same test cases for MedSAM2 (exact box), EoMT and the hybrid. The cases are chosen by rule from the test Dice values: EoMT best and worst, hybrid best and worst, hybrid gains most / loses most relative to EoMT. Each figure has the slice with the largest tumor and, if a model predicted at least 200 pixels outside the tumor on some slice, the slice with the largest false alarm. Images are for illustration only; nothing is tuned on them.
+`make_case_figures.py` draws the same test cases for MedSAM2 (exact box), EoMT and the hybrid. The cases are chosen by rule from the test Dice values: MedSAM2 (exact box) best and worst, EoMT best and worst, hybrid best and worst, hybrid gains most / loses most relative to EoMT. Each figure has the slice with the largest tumor and, if a model predicted at least 200 pixels outside the tumor on some slice, the slice with the largest false alarm. Images are for illustration only; nothing is tuned on them.
 ```bash
-python make_case_figures.py --out-dir figures/cases      # medsam2 env, on the server (needs the CT cache); writes one PNG per case and cases.csv
+python make_case_figures.py --out-dir figures/cases      # medsam2 env, on the server (needs the CT cache); writes one PNG per case, overview.png (the largest-tumor slice of every chosen case on one page) and cases.csv
 ```
 The earlier MedSAM2-only figures (`make_figures.py`: best / median / worst and prompt sensitivity) and per-patient multi-slice overlays (`results/medsam2/test_unbounded/overlays/`) are separate.
