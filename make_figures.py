@@ -1,13 +1,9 @@
-"""Slide-ready figures from the preprocessing cache and a finished MedSAM2 run (no inference is run here).
+"""MedSAM2 figures from the preprocessing cache and a finished MedSAM2 run (no inference).
 
   python make_figures.py --run-dir results/medsam2/test_unbounded --out-dir figures
 
-Cases are chosen by a fixed rule, not by eye: best, median (lower of the two middle values) and worst patient by
-exact-box 3D Dice. Colours: ground truth cyan, MedSAM2 prediction magenta, prompt box yellow. Images are shown in array
-order (rows = y, columns = x), not in radiological orientation.
-  fig_examples.png     one row per chosen case: CT | + ground truth | + prompt box | + MedSAM2 prediction
-  fig_sensitivity.png  the median case with exact / mild / strong boxes and the resulting predictions
-  fig_preprocessing.png raw HU | liver window (model input) | + ground truth and prompt box (needs the CT archive)
+Writes fig_examples.png (best / median / worst patient), fig_sensitivity.png (exact / mild / strong box) and
+fig_preprocessing.png (raw HU, liver window, overlay). Images are in array order, not radiological orientation.
 """
 import argparse
 import json
@@ -27,7 +23,7 @@ def choose_cases(vol, condition="exact"):
     d = vol[vol.condition == condition].sort_values("dice", ascending=False).reset_index(drop=True)
     if d.empty:
         return []
-    picks = [("best", d.iloc[0]), ("median", d.iloc[len(d) // 2]), ("worst", d.iloc[-1])]  # descending: n//2 is the lower middle
+    picks = [("best", d.iloc[0]), ("median", d.iloc[len(d) // 2]), ("worst", d.iloc[-1])]
     seen, out = set(), []
     for label, r in picks:
         if int(r.patient_id) not in seen:

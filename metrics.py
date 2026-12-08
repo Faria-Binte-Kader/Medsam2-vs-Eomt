@@ -1,7 +1,6 @@
-"""Shared 3D segmentation metrics (MedSAM2 now, EoMT later). Inputs are binary arrays in (z, y, x) order.
+"""Shared 3D segmentation metrics. Inputs are binary arrays in (z, y, x) order.
 
-Empty-mask policy: if prediction and reference are both empty, Dice/IoU/HD95 are NaN (undefined, never 1.0 by default);
-if exactly one is empty, Dice and IoU are 0 and HD95 is NaN. Evaluation cases always have a non-empty reference.
+Empty-mask policy: both empty -> Dice/IoU/HD95 are NaN; exactly one empty -> Dice and IoU are 0 and HD95 is NaN.
 """
 import numpy as np
 from scipy import ndimage
@@ -40,7 +39,7 @@ def hd95(pred, gt, spacing_xyz):
     idx = np.nonzero(pred | gt)
     sl = tuple(slice(max(int(i.min()) - 1, 0), int(i.max()) + 2) for i in idx)
     p, g = pred[sl], gt[sl]
-    sp = (spacing_xyz[2], spacing_xyz[1], spacing_xyz[0])  # array axes are z, y, x
+    sp = (spacing_xyz[2], spacing_xyz[1], spacing_xyz[0])
     sp_p, sp_g = _surface(p), _surface(g)
     d_to_g = ndimage.distance_transform_edt(~sp_g, sampling=sp)
     d_to_p = ndimage.distance_transform_edt(~sp_p, sampling=sp)

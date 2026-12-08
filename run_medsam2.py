@@ -1,14 +1,12 @@
-"""Zero-shot MedSAM2 evaluation: ORACLE-LOCALIZATION PROMPTED baseline (not fully automatic).
+"""Zero-shot MedSAM2 evaluation with oracle (ground-truth-derived) box prompts. Not fully automatic.
 
-The only ground-truth information given to the model is the prompt: for each lesion, a 2D box on its key slice
-(see config.PROMPT). Predictions are never corrected using ground truth. Perturbed prompts (mild/strong) are
-seeded and logged. Weights are the pinned genuine MedSAM2 checkpoint; there is no fallback model.
+The only ground-truth information given to the model is the per-lesion box on its key slice (config.PROMPT).
+Perturbed prompts (mild/strong) are seeded and logged.
 
-  python run_medsam2.py --split val --limit 1 --device cuda            # smoke test on one validation volume
-  python run_medsam2.py --split val --dry-run                          # prompts only, no model
-  python run_medsam2.py --split val --z-mode gt_extent --device cuda   # bound propagation by the GT z range
-  python run_medsam2.py --split test --device cuda                     # final frozen test run (guarded)
-  python run_medsam2.py --split secondary --device cuda                # separately reported secondary set
+  python run_medsam2.py --split val --limit 1 --device cuda
+  python run_medsam2.py --split val --dry-run
+  python run_medsam2.py --split test --device cuda       # final run (guarded)
+  python run_medsam2.py --split secondary --device cuda
 """
 import argparse
 import contextlib
@@ -26,9 +24,6 @@ import metrics as M
 import process_data as P
 
 CONN26 = np.ones((3, 3, 3), dtype=bool)
-
-
-# ----------------------------------------------------------------------------- prompts (ground-truth derived)
 def lesions_from_instances(instances, instance_ids):
     """Split each instance mask into 26-connected components; each component is one lesion (one prompt).
 
@@ -99,7 +94,7 @@ def build_prompts(lesions, patient, phase, conditions, H, W, z_mode="unbounded")
         zr = [int(zs.min()), int(zs.max())]
         bounded = z_mode == "gt_extent"
         for cname, params in conditions.items():
-            ci = list(C.PROMPT_CONDITIONS).index(cname)  # global index, so resumed/partial runs draw identical boxes
+            ci = list(C.PROMPT_CONDITIONS).index(cname)  # global index: resumed runs draw identical boxes
             entropy = [C.SEED, patient, phase, li, ci]
             pr = perturb_box(exact, params, make_rng(*entropy), H, W)
             recs.append({"patient_id": patient, "phase": phase, "lesion_id": les["lesion_id"], "lesion_index": li,
@@ -113,9 +108,6 @@ def build_prompts(lesions, patient, phase, conditions, H, W, z_mode="unbounded")
                          "box_iou_with_exact": round(box_iou(pr["box"], exact), 4) if pr["valid"] else None,
                          "units": C.PROMPT["box_units"], "seed_entropy": entropy})
     return recs
-
-
-# ----------------------------------------------------------------------------- model
 def sha256_file(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -180,9 +172,6 @@ def largest_cc(seg):
     if n == 0:
         return seg
     return lab == (np.argmax(np.bincount(lab.ravel())[1:]) + 1)
-
-
-# ----------------------------------------------------------------------------- evaluation of one case
 def evaluate_case(case, row, split, conditions, predictor, device, out_dir, hd95=False, overlays=True,
                   propagate=propagate_lesion, z_mode="unbounded"):
     """Run every condition on one cached case. Returns (volume rows, lesion rows, prompt records)."""
@@ -210,7 +199,7 @@ def evaluate_case(case, row, split, conditions, predictor, device, out_dir, hd95
                    "gt_volume_ml": M.volume_ml(les["mask"], geom["spacing_xyz"]), "valid_prompt": pr["valid"]}
             if not pr["valid"]:
                 n_inv += 1
-                rec.update(dice=0.0, pred_volume_ml=0.0)  # a skipped lesion counts as missed, not dropped
+                rec.update(dice=0.0, pred_volume_ml=0.0)
                 les_rows.append(rec)
                 continue
             if predictor is None:
@@ -230,7 +219,7 @@ def evaluate_case(case, row, split, conditions, predictor, device, out_dir, hd95
         mpath = Path(out_dir) / "masks" / row["eval_set"] / f"p{patient}_ph{phase}" / f"{cname}.nii.gz"
         P.write_native_mask(pred_native, geom, mpath)
         gt_ml = M.volume_ml(gt, geom["spacing_xyz"])
-        zs = np.nonzero(gt.any((1, 2)))[0]  # DIAGNOSTICS ONLY (use GT, never fed back into the prediction)
+        zs = np.nonzero(gt.any((1, 2)))[0]  # diagnostics only
         zlo, zhi = int(zs.min()), int(zs.max())
         outside = pred_native.copy()
         outside[zlo:zhi + 1] = False
@@ -294,11 +283,7 @@ def save_overlay(case, pred, prompts, path, vrow, max_panels=8):
     fig.tight_layout()
     fig.savefig(path, dpi=80)
     plt.close(fig)
-
-
-# ----------------------------------------------------------------------------- run management
 def config_fingerprint():
-    # z_mode is chosen per run and recorded in the snapshot; the set of allowed modes is part of the frozen design
     blob = {"window": C.HU_WINDOW, "conditions": C.PROMPT_CONDITIONS,
             "prompt": {k: v for k, v in C.PROMPT.items() if k != "z_extent"}, "z_modes": C.Z_MODES,
             "medsam2": C.MEDSAM2, "seed": C.SEED, "preprocess": C.PREPROCESS_VERSION, "size_bins": C.SIZE_BINS_ML}
@@ -422,7 +407,7 @@ def main():
             case = P.load_case(P.case_dir(row))
             vrows, lrows, prompts = evaluate_case(case, row, args.split, conds, predictor, device, run_dir,
                                                   hd95=args.hd95, overlays=not args.no_overlays, z_mode=args.z_mode)
-        except Exception as e:  # keep a long job alive; failures are reported and counted
+        except Exception as e:
             failures.append({"patient_id": p, "phase": ph, "error": f"{type(e).__name__}: {e}"})
             print(f"[{i}/{len(todo)}] p{p} phase {ph}: FAILED {type(e).__name__}: {e}")
             continue

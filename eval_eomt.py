@@ -1,13 +1,9 @@
-"""Volume-level evaluation of a fine-tuned EoMT: run on every slice (no prompts), stack, restore native grid, score with the
-shared metrics (same Dice / IoU / HD95 code and the same CSV columns as the MedSAM2 baseline, so the curves overlay).
+"""Volume-level evaluation of a fine-tuned EoMT: predict every slice, stack, restore the native grid, score with metrics.py.
 
-  python eval_eomt.py --run-dir results/eomt/<run> --select              # val: score every saved checkpoint, record the best
-  python eval_eomt.py --run-dir results/eomt/<run> --split test          # test: uses ONLY the checkpoint chosen on validation
-  python eval_eomt.py --run-dir results/eomt/<run> --split val --weights results/eomt/<run>/weights/step500.pt --limit 1
+  python eval_eomt.py --run-dir results/eomt/<run> --select    # val: score every checkpoint, record the best
+  python eval_eomt.py --run-dir results/eomt/<run> --split test  # test: uses only the checkpoint chosen on validation
 
-The prediction of a slice is the argmax over (background, tumor) of EoMT's per-pixel class scores at the last block, exactly its
-own semantic-segmentation read-out; no post-processing is applied (the MedSAM2 baseline's largest-component step exists because
-that model is prompted per lesion). Checkpoints are chosen by mean per-patient 3D Dice on the validation patients only.
+The prediction is EoMT's own semantic read-out (argmax over background/tumor); no post-processing.
 """
 import argparse
 import json
@@ -37,7 +33,7 @@ def build_network(run_info, device):
 
 def load_weights(net, path):
     import torch
-    ck = torch.load(path, map_location="cpu", weights_only=True)  # plain state dict written by eomt_data.WeightsCheckpoint
+    ck = torch.load(path, map_location="cpu", weights_only=True)
     sd = {k[len("network."):]: v for k, v in ck["state_dict"].items()}
     missing = net.load_state_dict(sd, strict=True)
     return int(ck["global_step"]), missing
@@ -57,7 +53,7 @@ def predict_volume(net, torch, ct_u8, device, batch_slices=16, size=512):
             x = torch.from_numpy(ct_u8[s:s + batch_slices]).to(device)[:, None].expand(-1, 3, -1, -1).float() / 255.0
             mask_logits, class_logits = net(x)
             ml = F.interpolate(mask_logits[-1], (H, W), mode="bilinear")
-            scores = MaskClassificationSemantic.to_per_pixel_logits_semantic(ml, class_logits[-1])  # (B, 2, H, W)
+            scores = MaskClassificationSemantic.to_per_pixel_logits_semantic(ml, class_logits[-1])
             out[s:s + batch_slices] = (scores.argmax(1) == 1).cpu().numpy()
     return out
 
@@ -153,7 +149,7 @@ def main():
             sys.exit(f"no weights found in {run / 'weights'}")
         if best_file.exists() and not a.overwrite_selection:
             old = json.loads(best_file.read_text()).get("val_dice_by_step", {})
-            if len(old) > len(scores):  # e.g. after --prune: re-selecting from the one kept checkpoint would erase the full curve
+            if len(old) > len(scores):  # after --prune, re-selecting would erase the full curve
                 sys.exit(f"{best_file} already records {len(old)} checkpoints and only {len(scores)} weights remain; "
                          "not overwriting the selection (pass --overwrite-selection to force)")
         best = select_best(scores)
@@ -187,7 +183,7 @@ def main():
     vol.insert(vol.columns.get_loc("model") + 2, "init", info["args"]["init"])
     vol.insert(vol.columns.get_loc("model") + 3, "order_seed", info["args"].get("order_seed", 0))
     vol.to_csv(out / "volume_metrics.csv", index=False)
-    vol["condition"] = "automatic"  # no prompt conditions for EoMT; keeps the shared summary code usable
+    vol["condition"] = "automatic"
     per_patient, summary = M.summarize(vol, ("dice", "iou"), ("condition",), C.BOOTSTRAP["seed"], C.BOOTSTRAP["n"])
     per_patient.to_csv(out / "patient_summary.csv", index=False)
     summary.to_csv(out / "summary.csv", index=False)

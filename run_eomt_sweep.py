@@ -1,14 +1,10 @@
-"""Run the whole EoMT learning-curve sweep with identical settings, spread over the available GPUs.
+"""Run the EoMT learning-curve sweep with identical settings, one job per GPU.
 
-  python run_eomt_sweep.py --dry-run                  # list the jobs and the exact commands
+  python run_eomt_sweep.py --dry-run
   python run_eomt_sweep.py --gpus 0 1 2
-  python run_eomt_sweep.py --sizes 100 all --manifest-dir manifests_ext --prefix ext --gpus 0 1   # extension runs (README)               # train, select on validation, prune weights; one job per GPU at a time
+  python run_eomt_sweep.py --sizes 100 all --manifest-dir manifests_ext --prefix ext --gpus 0 1
 
-Jobs: the six frozen nested sizes (1, 2, 5, 10, 20, all) plus extra random orderings (--extra-orders, default 1 2) for the
-small sizes (--extra-sizes, default 1 2), which only measure how much a tiny subset depends on which patients were drawn.
-Every job uses the same steps, learning rate, tumor-free ratio and seed (the values below were fixed from the validation
-pilot, before any test evaluation). Each job: train -> `eval_eomt.py --select --prune` (checkpoint chosen on validation only).
-A finished job (best_step.json present) is skipped, so the sweep can be restarted. The test split is not touched here.
+Each job trains, then runs eval_eomt.py --select --prune. Finished jobs are skipped; the test split is not touched.
 """
 import argparse
 import os
@@ -20,7 +16,7 @@ from pathlib import Path
 
 import config as C
 
-SIZES = ["all", "20", "10", "5", "2", "1"]  # longest first so the GPUs stay busy
+SIZES = ["all", "20", "10", "5", "2", "1"]
 SETTINGS = {"steps": 6000, "val_every": 1000, "ckpt_every": 250}
 
 
@@ -56,7 +52,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
 
-    if a.sizes:  # extension or custom run: only the listed sizes, no extra orderings unless asked for
+    if a.sizes:
         jobs = [(s, 0) for s in a.sizes] + [(s, o) for o in a.extra_orders for s in a.extra_sizes if s in a.sizes] \
             if a.extra_orders_explicit else [(s, 0) for s in a.sizes]
     else:
@@ -75,7 +71,7 @@ def main():
 
     log_dir = C.OUTPUT_DIR / "eomt" / "sweep_logs"
     log_dir.mkdir(parents=True, exist_ok=True)
-    running = {}  # gpu -> (process, name)
+    running = {}
     failed = []
     while pending or running:
         for gpu in a.gpus:

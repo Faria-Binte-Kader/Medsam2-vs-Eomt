@@ -1,21 +1,14 @@
 """WAW-TACE inspection, inventory, splits and preprocessing.
 
-  python process_data.py names                      # parse archive member names (no pixel data read)
-  python process_data.py inspect --patients 10 13   # read real headers/intensities, compare geometry
-  python process_data.py manifest                   # inventory.csv + excluded.csv (matching, geometry checks)
+  python process_data.py names                      # parse archive member names
+  python process_data.py inspect --patients 10 13   # read real headers, compare geometry
+  python process_data.py manifest                   # inventory.csv + excluded.csv
   python process_data.py splits                     # splits.json/csv + nested train subsets
   python process_data.py qc --n 12                  # overlay + summary figures
-  python process_data.py diagnose                   # read-only: why annotated cases were excluded; lesion components
-  python process_data.py preprocess [--limit 1]     # HU audit + windowed uint8 cache + provenance (primary + secondary)
+  python process_data.py diagnose                   # why annotated cases were excluded
+  python process_data.py preprocess [--limit 1]     # HU audit + windowed uint8 cache
 
-File-name conventions below were read from the real archive listings:
-  CT   <p>/<p>_<phase>_scan.nii.gz
-  mask <p>/<p>_<phase>_<instance>_tumor_seg.nrrd
-Whether the phase digit in a mask name equals the phase digit in a scan name is a
-hypothesis until `inspect` confirms it by geometry; names alone are never trusted.
-
-Axis note: SimpleITK sizes/spacings/origins are (x, y, z); numpy arrays from
-GetArrayFromImage are (z, y, x).
+SimpleITK sizes/spacings/origins are (x, y, z); numpy arrays from GetArrayFromImage are (z, y, x).
 """
 import argparse
 import gzip
@@ -170,9 +163,6 @@ def cmd_inspect(a):
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(report, indent=1, default=str))
     print(f"\nwrote {a.out}")
-
-
-# ----------------------------------------------------------------------------- manifest
 def ct_header_from_zip(zf, member):
     """CT geometry from the first 348 bytes of the gzip'd NIfTI inside the ZIP (no extraction).
 
@@ -188,7 +178,7 @@ def ct_header_from_zip(zf, member):
         raise ValueError(f"{member}: expected 3D, got shape {shape}")
     A = h.get_best_affine()
     zooms = np.array(h.get_zooms()[:3], dtype=float)
-    flip = np.diag([-1.0, -1.0, 1.0])  # RAS -> LPS
+    flip = np.diag([-1.0, -1.0, 1.0])
     slope, inter = h.get_slope_inter()
     return {
         "size_xyz": [int(x) for x in shape], "spacing_xyz": zooms.tolist(),
@@ -372,7 +362,7 @@ def build_manifest(raw_dir=None, extract_dir=None, patients=None, ct_archives=No
         else:
             row["eval_set"] = "unannotated" if not es else "excluded"
             row["reason"] = reason or "all_instances_empty_or_duplicate"
-        row["usable"] = row["eval_set"] == "primary"  # primary = strict set used for the frozen split
+        row["usable"] = row["eval_set"] == "primary"
         rows.append(row)
     return pd.DataFrame(rows), pd.DataFrame(excluded)
 
@@ -390,9 +380,6 @@ def cross_check_ct_header(ct_zip, member, extract_dir):
     if not ok:
         raise RuntimeError(f"ZIP-header geometry disagrees with SimpleITK for {member}: {why}")
     return True
-
-
-# ----------------------------------------------------------------------------- splits
 def make_splits(patients, ratios=None, seed=None, subset_sizes=None):
     """Patient-level split + nested TRAIN subsets (prefixes of one seeded train ordering)."""
     ratios, seed = ratios or C.SPLIT_RATIOS, C.SEED if seed is None else seed
@@ -467,9 +454,6 @@ def extend_splits(base, inventory, new_sizes=None, seed=None, drop_patients=()):
                 "counts": {k: len(v) for k, v in s.items()}, "train": train, "train_subsets": subsets,
                 "notes": notes, "extension": {"new_train_patients": order, "dropped_hu_audit": sorted(drop), "val_test_unchanged": True}})
     return out
-
-
-# ----------------------------------------------------------------------------- QC figures
 def cmd_manifest(a):
     import pandas as pd
     out = Path(a.out_dir)
@@ -571,9 +555,6 @@ def cmd_qc(a):
     fig2.tight_layout()
     fig2.savefig(out / "qc_summary.png", dpi=110)
     print(f"wrote {out}/qc_overlays.png and qc_summary.png")
-
-
-# ----------------------------------------------------------------------------- diagnostics (read-only)
 def header_from_row(r):
     return {"size_xyz": [int(r.size_x), int(r.size_y), int(r.size_z)],
             "spacing_xyz": [r.spacing_x, r.spacing_y, r.spacing_z],
@@ -704,9 +685,6 @@ def _ct_ref(r, D):
     img = sitk.ReadImage(str(path))
     path.unlink()
     return img
-
-
-# ----------------------------------------------------------------------------- preprocessing
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
 
@@ -858,7 +836,7 @@ def preprocess_case(row, ext, cache_dir=None, force=False, keep_implausible=Fals
     union, overlap = union_mask(insts)
     D.safe_extract(C.RAW_DIR / row["ct_archive"], ext, row["ct_member"])
     ct_path = ext / row["ct_member"]
-    hu = sitk.GetArrayFromImage(sitk.ReadImage(str(ct_path)))  # SimpleITK applies scl_slope/scl_inter
+    hu = sitk.GetArrayFromImage(sitk.ReadImage(str(ct_path)))
     ct_path.unlink()
     if list(hu.shape) != ct_hdr["size_xyz"][::-1]:
         raise RuntimeError(f"CT array shape {hu.shape} != manifest size {ct_hdr['size_xyz']}")

@@ -1,15 +1,9 @@
-"""Where does fully automatic EoMT lose Dice relative to the oracle-box MedSAM2 baseline? (diagnostic, uses ground truth)
+"""Diagnostic error decomposition of a finished EoMT run (uses ground truth; explains a result, never tunes).
 
   python analyze_errors.py --run-dir results/eomt/ext_nall --out-dir figures/errors_ext_nall
 
-Reads the test-split masks written by `eval_eomt.py --split test` (eval_test/masks) and the ground truth from the preprocessing cache.
-Nothing here is a result to tune on: it explains a finished run. Per patient it reports
-  precision / recall of the predicted voxels (over- vs under-segmentation),
-  dice_in_lesion_boxes: the prediction kept only inside a padded 3D box around each true lesion (EoMT given the same
-                        kind of localization information MedSAM2 gets from its box: isolates boundary quality from detection),
-  false-positive components: predicted 3D components that touch no true tumor (count and volume),
-and per true lesion (connected component of the union mask): volume, fraction of its voxels predicted, detected or not
-(>= 10% of its voxels predicted), Dice inside its own padded box.
+Per patient: precision, recall, Dice inside padded boxes around the true lesions, and false-positive components.
+Per true lesion: volume, fraction of voxels predicted, detected (>= 10% predicted) or not.
 """
 import argparse
 import json
@@ -20,8 +14,8 @@ import numpy as np
 import config as C
 import metrics as M
 
-STRUCT = np.ones((3, 3, 3), dtype=bool)  # 26-connectivity
-PAD_ZYX = (2, 5, 5)                      # padding of the lesion boxes, voxels (about the "mild" prompt scale)
+STRUCT = np.ones((3, 3, 3), dtype=bool)
+PAD_ZYX = (2, 5, 5)
 DETECT_FRACTION = 0.10
 
 

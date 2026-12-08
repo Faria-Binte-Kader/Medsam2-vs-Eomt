@@ -1,14 +1,8 @@
 """EoMT data module for the cached WAW-TACE slices (used by train_eomt.py through EoMT's LightningCLI).
 
-One training sample is one axial slice: windowed uint8 CT (the same slice MedSAM2 sees), gray copied to RGB. EoMT's semantic
-interface wants one binary mask per class present, so every slice gets a BACKGROUND mask (class 0) and, if it contains tumor,
-a TUMOR mask (class 1). Two reasons for modelling background explicitly (found by reading the pinned EoMT code):
-  * its training transforms retry cropping until some mask is non-empty, which never ends for a tumor-free slice;
-  * its semantic prediction is an argmax over classes, which with a single tumor class would label every pixel tumor.
-
-Patients come from the frozen split (manifests/splits.json): `n_patients` selects a nested TRAIN subset (1, 2, 5, 10, 20, all);
-validation uses the validation patients only. Each epoch uses every tumor slice plus a seeded random sample of tumor-free
-slices (`neg_per_pos` per tumor slice), redrawn every epoch. No flip and no colour jitter (gray CT, left-right anatomy).
+One sample is one axial slice (windowed uint8 CT, gray copied to RGB). Every slice gets a background mask (class 0) and,
+if it contains tumor, a tumor mask (class 1): EoMT's crop transform never finishes on an image without masks, and its
+argmax read-out would label every pixel tumor with a single class.
 
   python eomt_data.py --n-patients 5          # print slice counts for a subset (no training)
 """
@@ -29,7 +23,7 @@ from torchvision.transforms import v2 as T
 import config as C
 import process_data as P
 
-sys.path.insert(0, str(C.EOMT_DIR))  # EoMT's own packages (datasets, training, models)
+sys.path.insert(0, str(C.EOMT_DIR))
 from datasets.lightning_data_module import LightningDataModule  # noqa: E402
 from datasets.transforms import Transforms  # noqa: E402
 
@@ -67,10 +61,10 @@ class SliceDataset(TorchDataset):
 
     def __getitem__(self, i):
         p, z = self.index[i]
-        gray = torch.from_numpy(np.ascontiguousarray(self.cts[p][z]))            # (H, W) uint8
-        img = tv_tensors.Image(gray[None].expand(3, -1, -1).clone())             # (3, H, W) uint8
-        tumor = torch.from_numpy(np.ascontiguousarray(self.masks[p][z]))         # (H, W) bool
-        masks, labels = [~tumor], [0]                                            # background is always present
+        gray = torch.from_numpy(np.ascontiguousarray(self.cts[p][z]))
+        img = tv_tensors.Image(gray[None].expand(3, -1, -1).clone())
+        tumor = torch.from_numpy(np.ascontiguousarray(self.masks[p][z]))
+        masks, labels = [~tumor], [0]
         if tumor.any():
             masks.append(tumor)
             labels.append(1)

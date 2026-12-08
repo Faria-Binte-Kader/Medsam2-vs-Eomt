@@ -1,15 +1,11 @@
 """Fine-tune EoMT for binary liver-tumor slice segmentation on a nested subset of the frozen TRAIN patients.
 
-Builds a run directory with an exact record of the run (run_config.yaml for EoMT's LightningCLI, run_info.json) and launches
-EoMT's own `main.py fit` unchanged (pinned clone in EoMT/). Run it inside the `eomt` conda env.
+Writes a run directory (run_config.yaml, run_info.json) and launches EoMT's own `main.py fit` from the pinned clone.
+Run inside the `eomt` conda env. The test patients are never read here.
 
-  python train_eomt.py --n-patients 5 --steps 3000 --dry-run     # show what would run, nothing is trained
-  python train_eomt.py --n-patients 5 --steps 3000               # ADE20K-pretrained EoMT-L (default init)
-  python train_eomt.py --n-patients 5 --steps 3000 --init dinov2 # DINOv2 backbone only (ablation)
-
-Initialisation `ade20k`: the verified EoMT-L ADE20K semantic checkpoint (python fetch_eomt.py), classification head dropped and
-re-created for 2 classes (background, tumor). Validation patients are used for monitoring only; the final checkpoint is chosen
-afterwards by eval_eomt.py with 3D Dice on the validation patients. The test patients are never read here.
+  python train_eomt.py --n-patients 5 --steps 3000 --dry-run
+  python train_eomt.py --n-patients 5 --steps 3000
+  python train_eomt.py --n-patients 5 --steps 3000 --init dinov2   # DINOv2 backbone only
 """
 import argparse
 import json
@@ -126,7 +122,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
 
-    a.manifest_dir = str(Path(a.manifest_dir).resolve())  # EoMT runs with its own folder as cwd, so a relative path would break
+    a.manifest_dir = str(Path(a.manifest_dir).resolve())
     sp = json.loads((Path(a.manifest_dir) / "splits.json").read_text())
     if a.n_patients not in sp["train_subsets"]:
         sys.exit(f"--n-patients {a.n_patients} not in {Path(a.manifest_dir) / 'splits.json'}: {list(sp['train_subsets'])}")

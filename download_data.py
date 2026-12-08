@@ -1,15 +1,12 @@
 """WAW-TACE downloader (Zenodo record 12741586).
 
-File URLs, sizes and MD5s come from the Zenodo API, not from hard-coded links.
-Downloads are streamed, resumable (HTTP Range), retried, atomic (.part -> final)
-and MD5-verified. ZIPs are kept intact; members can be listed or selectively extracted.
+File URLs, sizes and MD5s come from the Zenodo API. Downloads are resumable, retried, atomic and MD5-verified;
+ZIPs are kept intact and members can be listed or selectively extracted.
 
   python download_data.py --dry-run
-  python download_data.py                                    # metadata + masks + CT archive 1/4
-  python download_data.py --files ct_hcc_metadata_v2.csv
+  python download_data.py
   python download_data.py --list ct_scans_1_4_wawtace_09_05_24.zip
   python download_data.py --extract tumor_masks_wawtace_v1_08_05_2024.zip
-  python download_data.py --extract ct_scans_1_4_wawtace_09_05_24.zip --pattern "*PATIENT*"
 """
 import argparse
 import fnmatch
@@ -27,7 +24,7 @@ import config as C
 
 API = "https://zenodo.org/api/records/{}"
 CHUNK = 1 << 20
-TIMEOUT = (15, 60)  # connect, read (seconds)
+TIMEOUT = (15, 60)  # (connect, read) seconds
 RETRIES = 6
 
 
@@ -74,7 +71,7 @@ def _fetch_once(url, part, size):
     have = part.stat().st_size if part.exists() else 0
     headers = {"Range": f"bytes={have}-"} if have else {}
     with requests.get(url, headers=headers, stream=True, timeout=TIMEOUT) as r:
-        if have and r.status_code == 200:  # server ignored Range: restart from scratch
+        if have and r.status_code == 200:  # server ignored Range: restart
             have = 0
         elif r.status_code not in (200, 206):
             r.raise_for_status()

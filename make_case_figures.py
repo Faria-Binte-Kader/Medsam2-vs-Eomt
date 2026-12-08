@@ -1,15 +1,9 @@
-"""Report figures: the same test cases shown for MedSAM2 (oracle exact box), fully automatic EoMT and the hybrid (diagnostic, no tuning).
+"""Per-case figures: the same test cases for MedSAM2 (exact box), EoMT and the hybrid.
 
-  python make_case_figures.py --out-dir figures/cases            # needs the CT cache (server) and the three finished test runs
+  python make_case_figures.py --out-dir figures/cases     # needs the CT cache and the three finished test runs
 
-Cases are chosen by a fixed rule on the 14 test patients, not by eye (several rules can pick the same patient):
-  MedSAM2 (exact box) best / worst, EoMT best / worst, hybrid best / worst, hybrid gains most / loses most relative to EoMT alone (paired per patient).
-Plus overview.png: the largest-tumor slice of every chosen case, one row each, on one page.
-Per case one figure, up to two rows:
-  row 1  the axial slice with the largest ground-truth area
-  row 2  'false-alarm slice': most predicted tumor outside the ground truth (EoMT + hybrid), only if >= MIN_FP_PIXELS pixels
-Columns: CT | ground truth | MedSAM2 exact box | EoMT | hybrid. Cyan = ground truth, magenta = the model, yellow = the exact box.
-Images are in array order (rows = y, columns = x), not radiological orientation. Test patients are used for illustration only.
+Cases are chosen by rule from the test Dice values (best/worst per model, largest hybrid gain/loss versus EoMT).
+Columns: CT | ground truth | MedSAM2 | EoMT | hybrid. Cyan = ground truth, magenta = model, yellow = box.
 """
 import argparse
 import json

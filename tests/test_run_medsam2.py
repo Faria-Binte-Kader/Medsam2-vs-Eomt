@@ -23,7 +23,6 @@ def blob(z0, z1, y0, y1, x0, x1, shape=(30, 48, 64)):
     return m
 
 
-# ---------------------------------------------------------------- prompts
 def test_key_slice_and_box_exact_and_border_touching():
     m = blob(5, 9, 10, 20, 30, 40)
     m[7, 10:25, 30:45] = True  # slice 7 has the largest area
@@ -101,7 +100,6 @@ def test_largest_cc_keeps_only_biggest_blob():
     assert not R.largest_cc(np.zeros((3, 3, 3), bool)).any()
 
 
-# ---------------------------------------------------------------- runner plumbing with a STUB predictor
 class StubPredictor:
     """Pretend model: segments the prompted box on frames within +-2 slices of the key frame, in the asked direction."""
     def init_state(self, images, H, W):
@@ -166,7 +164,6 @@ def test_invalid_prompt_counts_as_missed_not_dropped(tmp_path, monkeypatch):
     assert [r["dice"] for r in lrows] == [0.0, 0.0]
 
 
-# ---------------------------------------------------------------- CLI: dry run, full stub run, resume, test guard
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     man, cache, out = tmp_path / "man", tmp_path / "cache", tmp_path / "out"

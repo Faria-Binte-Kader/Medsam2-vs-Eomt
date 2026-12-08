@@ -1,13 +1,9 @@
-"""Learning curve of fine-tuned EoMT (test split, validation-chosen checkpoints) against the MedSAM2 reference.
+"""Learning curve of fine-tuned EoMT against the MedSAM2 reference (test split, validation-chosen checkpoints).
 
   python analyze_eomt.py --out-dir figures
 
-Reads results/eomt/sweep_n*/ and ext_n*/ (extension) eval_test/volume_metrics.csv and the committed MedSAM2 test run, and writes
-  eomt_learning_curve.csv       per training size: per-patient Dice mean, bootstrap 95% CI, runs pooled, spread across orderings
-  eomt_by_size_bin.csv          Dice by predeclared tumor-size bin (mL)
-  eomt_vs_medsam2_per_patient.csv  per-patient test Dice, EoMT (68 and the largest run) vs MedSAM2 exact/mild/strong
-  fig_learning_curve.png        Dice vs number of training patients; MedSAM2 exact/mild/strong as reference bands
-Sizes with several orderings (1 and 2) report the mean over orderings (each ordering's mean first), plus the min-max range.
+Writes eomt_learning_curve.csv, eomt_by_size_bin.csv, eomt_vs_medsam2_per_patient.csv and fig_learning_curve.png.
+Sizes with several orderings (1 and 2) report the mean over orderings plus the min-max range.
 """
 import argparse
 import json
@@ -55,7 +51,7 @@ def curve(vol):
     for n in size_order(vol):
         g = vol[vol.n_train == n]
         per_run = g.groupby("run").dice.mean()
-        pooled = g.groupby("patient_id").dice.mean()  # mean over orderings, then over patients
+        pooled = g.groupby("patient_id").dice.mean()
         lo, hi = M.bootstrap_ci(pooled.values, C.BOOTSTRAP["n"], C.BOOTSTRAP["seed"])
         rows.append({"n_train_patients": n, "series": g.series.iloc[0], "n_runs": g.run.nunique(), "n_test_patients": pooled.size,
                      "dice_mean": pooled.mean(), "dice_ci95_lo": lo, "dice_ci95_hi": hi,
@@ -133,7 +129,7 @@ def slide_figure(cv, ref, out):
         ax.scatter(multi.index, multi[col], s=28, facecolors="none", edgecolors=teal, zorder=4)
     for (c, (mu, lo, hi)), col, ls in zip(ref.items(), [ink, grey, light], ["--", "--", ":"]):
         ax.axhline(mu, color=col, ls=ls, lw=1.6, zorder=1)
-        above = c != "mild"  # exact and strong labels above their lines, mild below (the left of the plot is empty)
+        above = c != "mild"
         ax.text(-0.3, mu + (0.012 if above else -0.012), f"MedSAM2, {c} box  {mu:.2f}", ha="left", va="bottom" if above else "top",
                 fontsize=11, color=ink if c == "exact" else grey)
     ax.set_xticks(x)

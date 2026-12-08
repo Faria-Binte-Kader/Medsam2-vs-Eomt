@@ -1,16 +1,12 @@
-"""Hybrid: fully automatic EoMT proposes the lesions, MedSAM2 segments them. No ground truth enters the prompts.
+"""Hybrid: EoMT proposes the lesions, MedSAM2 segments them. No ground truth enters the prompts.
 
-  EoMT mask (3D) -> 26-connected components -> per component: key slice = slice of largest area, box = its tight in-plane extent
-  -> MedSAM2 propagates that box through the volume (same code as the oracle baseline) -> largest component -> union.
+EoMT 3D mask -> 26-connected components -> per component: key slice (largest area) and tight box -> MedSAM2 propagation
+-> largest component -> union. Components below a minimum volume are dropped; the threshold is chosen on validation only
+(grid in config.HYBRID) and the test run refuses to start without selection.json.
 
-The boxes come from the *saved* EoMT predictions (eval_<split>/masks written by eval_eomt.py), so this script needs only the MedSAM2 env.
-Small EoMT fragments (false alarms) would become wrong boxes, so components below a minimum volume are dropped. That threshold is
-chosen on the VALIDATION patients only, from the grid in config.HYBRID; the test run refuses to start without that selection.
-Each component is segmented once and the union is formed per threshold, so the whole grid costs one pass.
-
-  python eval_eomt.py --run-dir results/eomt/ext_nall --split val          # (eomt env) writes eval_val/masks with the validation-chosen weights
-  python run_hybrid.py --eomt-run results/eomt/ext_nall --split val        # (medsam2 env) scores every threshold, writes selection.json
-  python run_hybrid.py --eomt-run results/eomt/ext_nall --split test       # uses the selected threshold; also reports the whole grid
+  python eval_eomt.py --run-dir results/eomt/ext_nall --split val      # eomt env
+  python run_hybrid.py --eomt-run results/eomt/ext_nall --split val    # medsam2 env
+  python run_hybrid.py --eomt-run results/eomt/ext_nall --split test
 """
 import argparse
 import json
@@ -29,9 +25,6 @@ import run_medsam2 as R
 
 def tag(t):
     return f"{t:g}ml"
-
-
-# ----------------------------------------------------------------------------- proposals from an EoMT mask
 def proposals_from_mask(pred, spacing_xyz):
     """26-connected components of a boolean (z, y, x) mask -> (label volume, list of proposal dicts).
 
@@ -57,9 +50,6 @@ def select_threshold(vol, grid):
         g = vol[vol.condition == f"hybrid_min{tag(t)}"]
         scores[t] = float(g.groupby("patient_id").dice.mean().mean())
     return max(sorted(scores), key=lambda t: scores[t]), scores
-
-
-# ----------------------------------------------------------------------------- one patient
 def run_patient(case, pred, grid, predictor=None, device="cpu", propagate=R.propagate_lesion):
     """Segment every proposal once; return (volume rows, proposal rows, {threshold: union mask of the hybrid})."""
     meta, gt = case["meta"], case["mask_union"] > 0
@@ -102,9 +92,6 @@ def run_patient(case, pred, grid, predictor=None, device="cpu", propagate=R.prop
                          "pred_volume_ml": M.volume_ml(m, geom["spacing_xyz"]), "size_bin": M.size_bin(gt_ml, C.SIZE_BINS_ML),
                          "dice": M.dice(m, gt), "iou": M.iou(m, gt), "runtime_s": runtime, "n_slices": Z})
     return rows, plog, hybrid
-
-
-# ----------------------------------------------------------------------------- reporting
 def paired(a, b, seed, n):
     """Per-patient difference a - b: mean and bootstrap 95% CI (resamples patients)."""
     d = (a - b).dropna()
